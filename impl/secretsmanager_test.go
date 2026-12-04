@@ -26,9 +26,6 @@ func (m mockSecretsApi) GetSecretValue(ctx context.Context, params *secretsmanag
 
 func awsSecretsMgrGetChecker(t *testing.T, params *secretsmanager.GetSecretValueInput) {
 	t.Helper()
-	if params.VersionStage == nil {
-		t.Fatal("expect version stage to not be nil")
-	}
 
 	if strings.Contains(*params.SecretId, "#") {
 		t.Errorf("incorrectly stripped token separator")
@@ -61,13 +58,19 @@ func Test_GetSecretMgr(t *testing.T) {
 			tsuccessSecret, func(t *testing.T) mockSecretsApi {
 				return mockSecretsApi(func(ctx context.Context, params *secretsmanager.GetSecretValueInput, optFns ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error) {
 					awsSecretsMgrGetChecker(t, params)
+					if params.VersionStage != nil {
+						t.Errorf("expect version stage to be nil")
+					}
+					if params.VersionId != nil {
+						t.Errorf("expect versionId to be nil")
+					}
 					return &secretsmanager.GetSecretValueOutput{
 						SecretString: &tsuccessSecret,
 					}, nil
 				})
 			},
 		},
-		"success with version": {
+		"success with version label": {
 			func() string {
 				tkn, _ := config.NewParsedToken(config.SecretMgrPrefix, *config.NewConfig())
 				tkn.WithSanitizedToken("/token/1")
@@ -76,14 +79,73 @@ func Test_GetSecretMgr(t *testing.T) {
 				return tkn.StoreToken()
 			},
 			func() []byte {
-				b, _ := json.Marshal(&impl.SecretsMgrConfig{Version: "123"})
+				b, _ := json.Marshal(&impl.SecretsMgrConfig{Version: "AWSCURRENT"})
 				return b
 			},
 			tsuccessSecret, func(t *testing.T) mockSecretsApi {
 				return mockSecretsApi(func(ctx context.Context, params *secretsmanager.GetSecretValueInput, optFns ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error) {
 					awsSecretsMgrGetChecker(t, params)
-					if *params.VersionStage != "123" {
-						t.Errorf("expected version 123, got %s", *params.VersionStage)
+					if *params.VersionStage != "AWSCURRENT" {
+						t.Errorf("expected version AWSCURRENT, got %s", *params.VersionStage)
+					}
+
+					if params.VersionId != nil {
+						t.Errorf("expect versionId to be nil")
+					}
+					return &secretsmanager.GetSecretValueOutput{
+						SecretString: &tsuccessSecret,
+					}, nil
+				})
+			},
+		},
+		"error with version label misspelled should use VersionID": {
+			func() string {
+				tkn, _ := config.NewParsedToken(config.SecretMgrPrefix, *config.NewConfig())
+				tkn.WithSanitizedToken("/token/1")
+				tkn.WithKeyPath("")
+				tkn.WithMetadata("")
+				return tkn.StoreToken()
+			},
+			func() []byte {
+				b, _ := json.Marshal(&impl.SecretsMgrConfig{Version: "AWSCURRENTO"})
+				return b
+			},
+			"unable to retrieve secret", func(t *testing.T) mockSecretsApi {
+				return mockSecretsApi(func(ctx context.Context, params *secretsmanager.GetSecretValueInput, optFns ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error) {
+					awsSecretsMgrGetChecker(t, params)
+					if params.VersionStage != nil {
+						t.Errorf("expect version stage to be nil")
+					}
+
+					if *params.VersionId != "AWSCURRENTO" {
+						t.Errorf("expect versionId to be nil")
+					}
+					return nil, fmt.Errorf("unable to retrieve secret")
+				})
+			},
+		},
+		"success with versionId": {
+			func() string {
+				tkn, _ := config.NewParsedToken(config.SecretMgrPrefix, *config.NewConfig())
+				tkn.WithSanitizedToken("/token/1")
+				tkn.WithKeyPath("")
+				tkn.WithMetadata("")
+				return tkn.StoreToken()
+			},
+			func() []byte {
+				b, _ := json.Marshal(&impl.SecretsMgrConfig{Version: "123-abc"})
+				return b
+			},
+			tsuccessSecret, func(t *testing.T) mockSecretsApi {
+				return mockSecretsApi(func(ctx context.Context, params *secretsmanager.GetSecretValueInput, optFns ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error) {
+					awsSecretsMgrGetChecker(t, params)
+					if params.VersionStage != nil {
+						t.Errorf("expected version to be nil, got %s", *params.VersionStage)
+					}
+
+					if *params.VersionId != "123-abc" {
+						t.Errorf("expected versionId to be '123-abc', got %s", *params.VersionId)
+
 					}
 					return &secretsmanager.GetSecretValueOutput{
 						SecretString: &tsuccessSecret,
@@ -103,6 +165,14 @@ func Test_GetSecretMgr(t *testing.T) {
 			tsuccessSecret, func(t *testing.T) mockSecretsApi {
 				return mockSecretsApi(func(ctx context.Context, params *secretsmanager.GetSecretValueInput, optFns ...func(*secretsmanager.Options)) (*secretsmanager.GetSecretValueOutput, error) {
 					awsSecretsMgrGetChecker(t, params)
+					if params.VersionStage != nil {
+						t.Errorf("expect version stage to be nil")
+					}
+					if params.VersionId != nil {
+						t.Errorf("expect versionId to be nil")
+					}
+
+					// fmt.Errorf("unable to retrieve secret")
 					return &secretsmanager.GetSecretValueOutput{
 						SecretBinary: []byte(tsuccessSecret),
 					}, nil

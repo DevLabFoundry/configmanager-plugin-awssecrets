@@ -3,6 +3,7 @@ package impl
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"github.com/DevLabFoundry/configmanager/v3/tokenstore"
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -54,17 +55,19 @@ func (imp *SecretsMgr) Value(token string, metadata []byte) (string, error) {
 		}
 	}
 
-	version := "AWSCURRENT"
-	if storeConf.Version != "" {
-		version = storeConf.Version
-	}
-
-	imp.logger.Info("Getting Secret: %s @version: %s", token, version)
-
 	input := &secretsmanager.GetSecretValueInput{
-		SecretId:     aws.String(token),
-		VersionStage: aws.String(version),
+		SecretId: aws.String(token),
 	}
+
+	if storeConf.Version != "" {
+		if slices.Contains([]string{"AWSCURRENT", "AWSPREVIOUS"}, storeConf.Version) {
+			input.VersionStage = aws.String(storeConf.Version)
+		} else {
+			input.VersionId = aws.String(storeConf.Version)
+		}
+	}
+
+	imp.logger.Info("Getting Secret: %s @version: %s", token, storeConf.Version)
 
 	ctx, cancel := context.WithCancel(imp.ctx)
 	defer cancel()
